@@ -9,6 +9,7 @@
 输入赛程左侧的序号（如 1、2）即可进入直播，回车退出。也可运行 python nbafish.py 选 3。方括号内为直播吧 ID，命令行位置参数仍按完整 ID 处理。
 
 程序根据直播吧的日期和两队名称匹配虎扑同日赛程。赛程不可用、历史比赛已从首页移除或匹配不唯一时，自动切换为直播吧纯文本。
+
 <img width="676" height="316" alt="image" src="https://github.com/user-attachments/assets/b43d16f9-d9a4-46b9-beae-e39ea701cad5" />
 
 顶部显示虎扑最后记录的比分、节次、比赛钟和最近三个回合，窗口较矮时仅显示一个。两平台旁的时间是本机最近成功刷新时间，不能保证数据同步。下方按直播吧消息序号滚动，保留留言与回复。Ctrl+C 退出并恢复终端。全屏仅显示最近内容，无法滚轮回看。重定向时输出纯文本，--once 输出静态快照。
@@ -16,6 +17,7 @@
 
 # NBA 文字直播
 Python 3.10 及以上，无需安装依赖。在终端进入解压目录，运行以下命令。Windows 可把 python 换成 py， Linux 可用 python3。
+
 <img width="632" height="372" alt="image" src="https://github.com/user-attachments/assets/148e5f20-c5c1-44c0-b0b7-1e8563326263" />
 
 - `python nbafish.py` 选 1 直播吧或 2 虎扑，列出对应平台 NBA 赛程，输入序号或完整比赛 ID。部分比赛尚未开播或没有文字直播。
@@ -28,6 +30,7 @@ Python 3.10 及以上，无需安装依赖。在终端进入解压目录，运�
 ## Windows、Linux 沉浸模式快捷键
 
 运行 `python nbafish.py -s mix`，选好比赛后在交互式全屏看板使用以下按键，无需回车。
+
 <img width="470" height="356" alt="image" src="https://github.com/user-attachments/assets/e6ba2fd4-0570-4d70-af3f-a3dbe7dc699b" />
 
 
