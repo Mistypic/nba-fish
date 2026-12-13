@@ -1,28 +1,35 @@
 # NBA Fish · 沉浸模式
 基于Python 3.10+标准库，无需登录或配置账号。
 
-    python nba.py -s mix
+    python nbafish.py -s mix
+<img width="564" height="316" alt="image" src="https://github.com/user-attachments/assets/661bc63d-596f-41e2-9dba-39d8d4a27647" />
 
-输入赛程左侧的序号（如 1、2）即可进入直播，回车退出。也可运行 python nba.py 选 3。方括号内为直播吧 ID，命令行位置参数仍按完整 ID 处理。
+    
+
+输入赛程左侧的序号（如 1、2）即可进入直播，回车退出。也可运行 python nbafish.py 选 3。方括号内为直播吧 ID，命令行位置参数仍按完整 ID 处理。
 
 程序根据直播吧的日期和两队名称匹配虎扑同日赛程。赛程不可用、历史比赛已从首页移除或匹配不唯一时，自动切换为直播吧纯文本。
+<img width="676" height="316" alt="image" src="https://github.com/user-attachments/assets/b43d16f9-d9a4-46b9-beae-e39ea701cad5" />
 
 顶部显示虎扑最后记录的比分、节次、比赛钟和最近三个回合，窗口较矮时仅显示一个。两平台旁的时间是本机最近成功刷新时间，不能保证数据同步。下方按直播吧消息序号滚动，保留留言与回复。Ctrl+C 退出并恢复终端。全屏仅显示最近内容，无法滚轮回看。重定向时输出纯文本，--once 输出静态快照。
 --buffer、--late 和 --hupu-delay 仅在加 --legacy 使用旧版混排时生效。沉浸看板最多保留 300 条解说与互动，更新队列最多 4 批。
 
 # NBA 文字直播
 Python 3.10 及以上，无需安装依赖。在终端进入解压目录，运行以下命令。Windows 可把 python 换成 py， Linux 可用 python3。
+<img width="632" height="372" alt="image" src="https://github.com/user-attachments/assets/148e5f20-c5c1-44c0-b0b7-1e8563326263" />
 
-- `python nba.py` 选 1 直播吧或 2 虎扑，列出对应平台 NBA 赛程，输入序号或完整比赛 ID。部分比赛尚未开播或没有文字直播。
-- `python nba.py 2343817 --once` 回看本次验证的 NBA 杯比赛末尾。历史数据由直播吧维护，可能过期。
-- `python nba.py 2343817 --last 50 --once --mode fans` 从末尾 50 个消息序号里筛选被选入文字流的吧友留言。host 只看解说及回复，all 默认混排。没有结构化留言字段的原文归入解说。
-- `python nba.py 比赛ID --interval 5` 替换为数字 ID，基础间隔 5 秒。Ctrl+C 退出。
+- `python nbafish.py` 选 1 直播吧或 2 虎扑，列出对应平台 NBA 赛程，输入序号或完整比赛 ID。部分比赛尚未开播或没有文字直播。
+- `python nbafish.py 2343817 --once` 回看本次验证的 NBA 杯比赛末尾。历史数据由直播吧维护，可能过期。
+- `python nbafish.py 2343817 --last 50 --once --mode fans` 从末尾 50 个消息序号里筛选被选入文字流的吧友留言。host 只看解说及回复，all 默认混排。没有结构化留言字段的原文归入解说。
+- `python nbafish.py 比赛ID --interval 5` 替换为数字 ID，基础间隔 5 秒。Ctrl+C 退出。
 
 直播吧比分按客队在前、主队在后显示。只读取文字直播流，不读取独立聊天室，不显示纯图片消息。使用直播吧公开网页及非官方稳定性保证的接口，结构可能变化。失败后逐步延长等待，进程内按 SID 补读，重启从最近消息开始。
 
 ## Windows、Linux 沉浸模式快捷键
 
-运行 `python nba.py -s mix`，选好比赛后在交互式全屏看板使用以下按键，无需回车。
+运行 `python nbafish.py -s mix`，选好比赛后在交互式全屏看板使用以下按键，无需回车。
+<img width="470" height="356" alt="image" src="https://github.com/user-attachments/assets/e6ba2fd4-0570-4d70-af3f-a3dbe7dc699b" />
+
 
 - 空格在比赛和纯统计视图间切换。统计视图只显示本次运行的请求量、接收量、304 命中和两路刷新状态。Stream A 对应虎扑，Stream B 对应直播吧。后台继续刷新，切回时可见最新内容。
 - S 在比赛视图中开关统计行。启动时是否显示由 --stats 决定。纯统计视图始终显示计数。
@@ -32,9 +39,9 @@ Python 3.10 及以上，无需安装依赖。在终端进入解压目录，运�
 
 ## 省流与赛后退出
 
-    python nba.py -s mix --stats
-    python nba.py -s hupu 169226 --stats --postgame 0
-    python nba.py 2144050 --fixed --postgame -1
+    python nbafish.py -s mix --stats
+    python nbafish.py -s hupu 169226 --stats --postgame 0
+    python nbafish.py 2144050 --fixed --postgame -1
 
 - 默认分别按 5 秒、15 秒轮询。每个来源连续 3、6 次成功刷新但最高编号没有增长，分别改为基础间隔的 2、4 倍。发现新编号即恢复。安静期后首条消息可能延迟，--fixed 可关闭自适应，错误重试仍会退避。
 - --stats 在看板或标准错误显示本次进程累计请求尝试（含赛程、分页和重试，重定向不单计）、读取的响应体大小（解压前，不含协议开销和 HTTP 错误页）与 304 次数。默认关闭。
@@ -44,8 +51,8 @@ Python 3.10 及以上，无需安装依赖。在终端进入解压目录，运�
 
 ## 平台选择
 直接输入 ID 时默认使用直播吧。两个平台的比赛 ID 不通用。
-- `python nba.py -s zhibo8` 直播吧解说和精选留言。
-- `python nba.py -s hupu` 虎扑比赛中心。仅支持 all，按事件编号升序显示逐回合事件和比分，无论坛留言。
+- `python nbafish.py -s zhibo8` 直播吧解说和精选留言。
+- `python nbafish.py -s hupu` 虎扑比赛中心。仅支持按事件编号升序显示逐回合事件和比分，无论坛留言。
 虎扑最短间隔 15 秒。按网页行 ID 去重，保留最新 512 个编号，窗口内可补发迟到回合，更早的编号及已读行修订会忽略。赛中若网站仅动态更新而未刷新 HTML，内容可能延后至赛后。两个平台均只实测过历史文字记录及赛程，未验证赛中更新时延。
 
 
