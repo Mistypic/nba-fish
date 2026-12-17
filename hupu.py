@@ -61,9 +61,12 @@ class Feed:
         digest = hashlib.blake2b(page.encode(), digest_size=16).digest()
         if digest == self.digest:
             return {}
-        ended = re.search(
-            rf'href="/?(?:https?://nba\.hupu\.com/)?games/(?:boxscore|live|playbyplay)/{self.mid}"[^>]*>\s*<p>\s*已结束\s*</p>',
+        status = re.search(
+            rf'href="/?(?:https?://nba\.hupu\.com/)?games/(?:boxscore|live|playbyplay)/{self.mid}"[^>]*>\s*<p>\s*(已结束|未开始|未开赛)\s*</p>',
             page)
+        ended = status and status[1] == "已结束"
+        if status and not ended and not self.known:
+            raise common.WaitingForLive()
         rows = events(page, self.known, self.floor)
         self.digest = digest
         first = not self.known
@@ -95,6 +98,11 @@ def watch(args):
             for line in feed.poll().values():
                 print(line, flush=True)
             delay = pace.success()
+        except common.WaitingForLive as exc:
+            if args.once:
+                raise
+            delay = pace.waiting()
+            print(f"{exc}，{delay} 秒后再检查，Ctrl+C 退出", file=sys.stderr)
         except (OSError, ValueError) as exc:
             if args.once:
                 raise

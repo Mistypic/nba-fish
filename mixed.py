@@ -51,8 +51,7 @@ def watch(args, latest, messages, render):
     def zhibo():
         nonlocal cursor
         high = latest(args.id)
-        if high <= 0:
-            raise ValueError("暂无解说")
+        common.check_live(high, cursor)
         start = max(0, high - args.last) if cursor is None else cursor
         batch = []
         for sid, row in messages(args.id, start, high):
@@ -76,6 +75,7 @@ def watch(args, latest, messages, render):
     delay = base.copy()
     due = dict.fromkeys(jobs, 0)
     timeline = Timeline()
+    failed = False
     with ThreadPoolExecutor(2) as pool:
         while True:
             futures = {k: pool.submit(fn) for k, fn in jobs.items() if due[k] <= time.monotonic()}
@@ -85,19 +85,28 @@ def watch(args, latest, messages, render):
                 try:
                     batch.extend(future.result())
                     delay[name] = pace[name].success()
-                except (OSError, ValueError, KeyError, TypeError) as exc:
+                except common.WaitingForLive as exc:
+                    errors += 1
+                    delay[name] = pace[name].waiting()
+                    print(f"[{name}] {exc}", file=sys.stderr)
+                except common.UPDATE_ERRORS as exc:
                     errors += 1
                     delay[name] = min(max(base[name], 120), delay[name] * 2)
                     print(f"[{name}] 更新失败，{exc}", file=sys.stderr)
+                except Exception as exc:
+                    failed = True
+                    print(f"[{name}] 已停止，{type(exc).__name__}: {common.clean(exc)}", file=sys.stderr)
+                    del jobs[name], due[name]
+                    continue
                 due[name] = time.monotonic() + delay[name]
             if futures:
                 common.session.report()
-            done = args.once or not common.session.remaining(1)
+            done = args.once or not jobs or not common.session.remaining(1)
             cutoff = float("inf") if done else (time.time() - args.buffer) * 1000
             for line in timeline.flush(batch, cutoff, getattr(args, "late", "summary")):
                 print(line, flush=True)
             if done:
-                if args.once and errors:
+                if failed or (args.once and errors):
                     raise SystemExit(1)
                 return
             wait = min(due.values()) - time.monotonic()
@@ -107,4 +116,6 @@ def watch(args, latest, messages, render):
             if not common.session.remaining(1):
                 for line in timeline.flush([], float("inf"), args.late):
                     print(line, flush=True)
+                if failed:
+                    raise SystemExit(1)
                 return

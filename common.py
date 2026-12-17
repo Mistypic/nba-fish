@@ -8,7 +8,7 @@ import re
 import ssl
 import time
 import sys
-from http.client import IncompleteRead, RemoteDisconnected
+from http.client import HTTPException, IncompleteRead, RemoteDisconnected
 from urllib.request import (Request, ProxyHandler, HTTPSHandler, build_opener,
                             getproxies)
 
@@ -64,11 +64,26 @@ class Session:
 session = Session()
 
 
+class WaitingForLive(ValueError):
+    def __init__(self):
+        super().__init__("等待开播")
+
+
+def check_live(high, cursor):
+    if high <= 0:
+        if cursor is None:
+            raise WaitingForLive()
+        raise ValueError("直播吧消息编号异常")
+
+
 class Pace:
     def __init__(self, source, base):
         self.source, self.base = source, base
         self.last = None
         self.idle = 0
+
+    def waiting(self):
+        return max(15, self.base)
 
     def success(self):
         current = session.progress.get(self.source)
@@ -129,6 +144,9 @@ def read(url):
         return body
 
 
+UPDATE_ERRORS = (OSError, HTTPException, ValueError, KeyError, TypeError)
+
+
 def fetch(url):
     for attempt in range(2):
         try:
@@ -139,8 +157,11 @@ def fetch(url):
                                        RemoteDisconnected, IncompleteRead)):
                 raise
             if attempt or session.remaining(0.6) < 0.6:
-                raise OSError("连接连续两次提前中断，请运行 python nba.py --doctor") from exc
+                raise OSError("连接连续两次提前中断，请运行 python nbafish.py --doctor") from exc
             time.sleep(0.6)
+        except HTTPException as exc:
+            # 单源、赛程和配对入口统一沿用现有的网络失败处理。
+            raise OSError(f"{type(exc).__name__}: {clean(exc)}") from exc
 
 
 def doctor():
@@ -153,7 +174,7 @@ def doctor():
                 "https://nba.hupu.com/games/playbyplay/169223"):
         try:
             print(url, "HTTPS 成功", len(read(url)), "字符")
-        except (OSError, IncompleteRead, ValueError) as exc:
+        except (OSError, HTTPException, ValueError) as exc:
             reason = getattr(exc, "reason", exc)
             print(url, type(reason).__name__, getattr(reason, "reason", ""),
                   getattr(exc, "code", ""))

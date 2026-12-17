@@ -95,13 +95,18 @@ class GameClock:
         return row
 
 
+KEY_BUDGET = 256
+
+
 def windows_key():
     import msvcrt
-    if msvcrt.kbhit():
+    for _ in range(KEY_BUDGET):
+        if not msvcrt.kbhit():
+            break
         key = msvcrt.getwch()
         if key in ("\x00", "\xe0"):
             msvcrt.getwch()  # 扩展键的第二个字符可能恰好是 S 或 Q
-        else:
+        elif key in (" ", "s", "S", "q", "Q"):
             return key.lower()
     return ""
 
@@ -115,21 +120,24 @@ def posix_reader(fd):
 
     def poll():
         nonlocal escape, deadline
-        if not select.select([fd], [], [], 0)[0]:
-            if time.monotonic() >= deadline:
-                escape = ""
-            return ""
-        ch = os.read(fd, 1)
-        if ch == b"\x1b":
-            escape = "prefix"
-            deadline = time.monotonic() + .3
-        elif escape == "prefix":
-            escape = "sequence" if ch in (b"[", b"O") else ""
-        elif escape:
-            if b"@" <= ch <= b"~":
-                escape = ""
-        elif ch in (b" ", b"s", b"S", b"q", b"Q"):
-            return ch.decode("ascii").lower()
+        if escape and time.monotonic() >= deadline:
+            escape = ""
+        for _ in range(KEY_BUDGET):
+            if not select.select([fd], [], [], 0)[0]:
+                break
+            ch = os.read(fd, 1)
+            if not ch:
+                break
+            if ch == b"\x1b":
+                escape = "prefix"
+                deadline = time.monotonic() + .3
+            elif escape == "prefix":
+                escape = "sequence" if ch in (b"[", b"O") else ""
+            elif escape:
+                if b"@" <= ch <= b"~":
+                    escape = ""
+            elif ch in (b" ", b"s", b"S", b"q", b"Q"):
+                return ch.decode("ascii").lower()
         return ""
 
     return poll
@@ -160,7 +168,8 @@ def keyboard(active):
         tty.setcbreak(fd, termios.TCSANOW)
         yield posix_reader(fd)
     finally:
-        termios.tcsetattr(fd, termios.TCSANOW, saved)
+        # TCSAFLUSH 在恢复终端时一并丢弃尚未消费的按键。
+        termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
 
 
 class Board:
@@ -173,13 +182,18 @@ class Board:
         self.chat = deque(maxlen=300)
         self.status = {"虎扑":"连接中", "直播吧":"连接中"}
         self.previous = []
+        self.dirty = True
+        self.last_stats = None
 
     def handle_key(self, key):
         if key == " ":
             self.monitor = not self.monitor
         elif key == "s" and not self.monitor:
             self.show_stats = not self.show_stats
-        return key == "q"
+        else:
+            return key == "q"
+        self.dirty = True
+        return False
 
     def monitor_rows(self):
         requests, size, hits = common.session.snapshot()
@@ -212,11 +226,16 @@ class Board:
             result.append((90, common.session.summary()))
         result.append((36, "─" * width))
         room = max(0, height - len(result) - 1)
-        chat = deque(maxlen=room)
-        for msg in self.chat:
-            for line in msg.splitlines():
+        chat = deque()
+        for msg in reversed(self.chat):
+            if len(chat) >= room:
+                break
+            for line in reversed(msg.splitlines()):
                 color = 96 if line.startswith("  @") else 93 if "↳" in line else 97 if line.startswith(" ") else 90
-                chat.extend((color, part) for part in wrap(line, width))
+                tail = deque(wrap(line, width), maxlen=room - len(chat))
+                chat.extendleft((color, part) for part in reversed(tail))
+                if len(chat) >= room:
+                    break
         result.extend(chat)
         return [(color, next(wrap(text, width))) for color,text in result[:max(1,height-1)]]
 
@@ -226,6 +245,12 @@ class Board:
             self.size = size
             self.previous = []
             print("\033[2J", end="")
+            self.dirty = True
+        stats = common.session.snapshot() if self.monitor or self.show_stats else None
+        if not self.dirty and stats == self.last_stats:
+            return
+        self.last_stats = stats
+        self.dirty = False
         frame = self.frame(*size)
         changes = []
         for i in range(max(len(frame),len(self.previous))):
@@ -248,8 +273,7 @@ def watch(args, latest, messages, render):
     def feed():
         nonlocal cursor, clock
         high = latest(args.id)
-        if high < 1:
-            raise ValueError("等待开播")
+        common.check_live(high, cursor)
         start = max(0, high - args.last) if cursor is None else cursor
         pending = copy(clock)
         lines = (render(pending.annotate(row), args.mode)
@@ -260,31 +284,51 @@ def watch(args, latest, messages, render):
         cursor = max(start,high)
         return batch
 
-    def worker(name, read, interval):
-        delay = interval
-        pace = common.Pace(name, interval)
+    finished_marker = object()
+
+    def publish(item):
         while not stop.is_set():
             try:
-                data = read()
-                updates.put((name,data,None))
-                delay = pace.success()
-            except (OSError, ValueError, KeyError, TypeError) as exc:
-                delay = min(max(interval,90),delay*2)
-                updates.put((name,None,str(exc)))
-            if args.once:
-                break
-            wake = time.monotonic() + delay
-            if common.session.ended.wait(delay):
-                stop.wait(common.session.remaining(max(0, wake - time.monotonic())))
-            if not common.session.remaining(1):
-                break
-        updates.put((name, None, None))
+                updates.put(item, timeout=.2)
+                return
+            except queue.Full:
+                continue
+
+    def worker(name, read, interval):
+        fatal = None
+        try:
+            delay = interval
+            pace = common.Pace(name, interval)
+            while not stop.is_set():
+                try:
+                    data = read()
+                except common.WaitingForLive as exc:
+                    delay = pace.waiting()
+                    publish((name, None, exc))
+                except common.UPDATE_ERRORS as exc:
+                    delay = min(max(interval, 90), delay * 2)
+                    publish((name, None, f"{type(exc).__name__}: {clean(exc)}"))
+                else:
+                    publish((name, data, None))
+                    delay = pace.success()
+                if args.once:
+                    break
+                wake = time.monotonic() + delay
+                if common.session.ended.wait(delay):
+                    stop.wait(common.session.remaining(max(0, wake - time.monotonic())))
+                if not common.session.remaining(1):
+                    break
+        except Exception as exc:
+            fatal = f"{type(exc).__name__}: {clean(exc)}"
+        finally:
+            publish((name, finished_marker, fatal))
 
     tiger = hupu.Feed(args.hupu_id, 3)
     board = Board()
     received = set()
     finished = set()
     failed = False
+    failures = {}
     try:
         with screen(not args.once) as active, keyboard(active) as read_key:
             board.shortcuts = read_key is not None
@@ -299,21 +343,31 @@ def watch(args, latest, messages, render):
                     board.draw()
                     next_draw = time.monotonic() + .4
                 try:
-                    name,data,error = updates.get(timeout=.08 if board.shortcuts else .4)
+                    timeout = .08 if board.shortcuts else .4
+                    name, data, error = updates.get(timeout=0 if key else timeout)
                 except queue.Empty:
                     continue
-                if data is None and error is None:
-                    finished.add(name)
-                    if len(finished) == 2:
-                        return
-                    continue
                 next_draw = 0
+                board.dirty = True
+                if data is finished_marker:
+                    finished.add(name)
+                    if error or name not in received:
+                        failures[name] = error or "未收到数据，线程提前结束"
+                        board.status[name] = "已停止 " + failures[name].split(":", 1)[0]
+                        if not active:
+                            print(f"[{name}] 已停止，{failures[name]}", file=sys.stderr)
+                    if len(finished) == 2:
+                        break
+                    continue
                 received.add(name)
                 if not active:
                     common.session.report()
                 if data is None:
-                    failed = True
-                    board.status[name] = "暂不可用" if args.once else "重试中"
+                    failed = args.once
+                    if isinstance(error, common.WaitingForLive):
+                        board.status[name] = str(error)
+                    else:
+                        board.status[name] = "暂不可用" if args.once else "重试中"
                     if not active:
                         print(name,error,file=sys.stderr)
                 else:
@@ -326,12 +380,14 @@ def watch(args, latest, messages, render):
                         board.chat.extend(data)
                         if not active and not args.once and data:
                             print(*data,sep="\n",flush=True)
-                if args.once and len(received) == 2:
-                    print("NBA FISH",board.score)
-                    print(*board.plays,*board.chat,sep="\n")
-                    if failed:
-                        raise SystemExit(1)
-                    return
+            if args.once:
+                print("NBA FISH", board.score)
+                print(*board.plays, *board.chat, sep="\n")
+            if failed or failures:
+                raise SystemExit(1)
     finally:
         stop.set()
         common.session.ended.set()
+        if active:
+            for name, reason in failures.items():
+                print(f"[{name}] 已停止，{reason}", file=sys.stderr)

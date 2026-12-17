@@ -82,8 +82,7 @@ def watch(args):
     while True:
         try:
             high = latest(args.id)
-            if high <= 0:
-                raise ValueError("暂无文字直播")
+            common.check_live(high, cursor)
             if cursor is None:
                 cursor = max(0, high - args.last)
             for sid, row in messages(args.id, cursor, high):
@@ -96,6 +95,11 @@ def watch(args):
                 common.session.report()
                 return
             delay = pace.success()
+        except common.WaitingForLive as exc:
+            if args.once:
+                raise
+            delay = pace.waiting()
+            print(f"{exc}，{delay} 秒后再检查，Ctrl+C 退出", file=sys.stderr)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if args.once:
                 raise
@@ -240,6 +244,8 @@ if __name__ == "__main__":
             sys.stdout.reconfigure(encoding="utf-8")
     try:
         main()
+    except common.WaitingForLive as exc:
+        sys.exit(str(exc))
     except (KeyboardInterrupt, EOFError):
         print()
     except (OSError, ValueError, KeyError, TypeError) as error:
